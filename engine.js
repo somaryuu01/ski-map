@@ -13,6 +13,7 @@ function prep(net) {
     // tratti oltre il 25%: inizio, fine (interpolati tra i punti) e massimo
     e.st = []; if (e.k === 'p' && s >= 15 && s <= 40 && e.drop / s > .25) e.st.push({ a: 0, z: s, m: e.drop / s * 100 }); if (e.k === 'p' && s > 40) { let b = null; for (let j = 0; j < p.length; j++) { const g = e.g[j], u = j ? e.g[j-1] : g, x = j && (g > 25) !== (u > 25) ? e.s[j-1] + (e.s[j]-e.s[j-1])*(25-u)/(g-u) : e.s[j]; if (g > 25) { if (!b) b = { a: x, z: x, m: g }; b.m = Math.max(b.m, g); b.z = e.s[j]; } else if (b) { b.z = x; e.st.push(b); b = null; } } if (b) e.st.push(b);
       e.st = e.st.reduce((r, q) => { const l = r[r.length-1]; if (l && q.a - l.z < 15) { l.z = q.z; l.m = Math.max(l.m, q.m); } else r.push(q); return r; }, []).filter(q => q.z - q.a >= 15); }
+    e.mx = e.st.reduce((m, q) => Math.max(m, q.m), 0); // massimo dei tratti segnati: stesso numero che si legge sulla mappa
     // tratti dolci di una rossa: almeno 300 m di fila mai oltre il 22%, facili come una blu
     e.runs = []; e.ez = 0; if (e.k === 'p' && e.c === 1) { let j0 = 0, last = 0; for (let j = 0; j <= p.length; j++) if (j === p.length || e.g[j] > 22) { const z = Math.min(j, p.length-1); if (e.s[z] - e.s[j0] > 300) { if (j0 > last) e.runs.push([last, j0, 0]); e.runs.push([j0, z, 1]); e.ez += e.s[z] - e.s[j0]; last = z; } j0 = j + 1; } if (e.runs.length && last < p.length-1) e.runs.push([last, p.length-1, 0]); e.ez /= s || 1; }
   });
@@ -48,7 +49,7 @@ function build(net, o) {
   const add = (a, b, x) => out[a].push(Object.assign({ from: a, to: b }, x));
   for (const e of net.edges) {
     if (e.k === 'p') {
-      const hard = e.c > o.color || (e.c && e.max > o.cap); if (hard || avoid.has(e.id) || o.soft && e.tough && !(o.must || []).includes(e.id) && !(o.okp || []).includes(e.gk)) continue; // mai un colore oltre la scelta, nemmeno per un raccordo corto
+      const hard = e.c > o.color || e.mx > (o.cap || 999) && !(o.must || []).includes(e.id); if (hard || avoid.has(e.id) || o.soft && e.tough && !(o.must || []).includes(e.id) && !(o.okp || []).includes(e.gk)) continue; // mai un colore oltre la scelta, nemmeno per un raccordo corto
       const t = pisteTime(e, o.pace, o.board); const pf = (o.pref && e.c ? 1 + 1.6 * (1 - e.ez) : 1) * (o.relax && e.max > 36 ? 3 : 1); add(e.a, e.b, { k: 'p', e, t, c: t * pf + (pf > 1 ? e.L * .12 * (1 - e.ez) : 0) });
       const up = Math.max(0, e.drop);
       if (e.L < 350 && up < 6 && e.max < 7) { const r = e.L / 1.1 + up * 4; add(e.b, e.a, { k: 'w', e, rev: 1, t: r, c: r * 2.2 }); }
@@ -157,9 +158,9 @@ async function day(net, o, tick) {
   for (const g of legs) { const q = Object.assign({}, o, { start: cur, end: g.end, t0: t, t1: g.t1, used, names, _c, lunch: E ? 0 : o.lunch, first: k ? null : o.first, must: k ? lost : o.must, areas: k ? [] : o.areas, ms: o.ms / legs.length, margin: 15 }), j = k++;
     if (g.end !== cur || g.t1 - t > 45) { const r = await plan(net, q, tick && (p => tick((j + p) / legs.length))); if (r.fail) { if (r.fail === 'orario' && g.stop) { const s = sssp(out, cur), arcs = []; for (let x = g.end; x !== cur;) { const v = s.pv[x]; arcs.push(v); x = v.from; } arcs.reverse(); segs.push({ arcs, o: q }); t += s.tm[g.end] / 60; late = 1; } else return r; } else { lost = r.missing.filter(v => typeof v === 'string'); if (!g.stop) miss.push(...lost); late += r.tooLate; segs.push({ arcs: r.arcs, o: r.o }); t = r.t / 60; for (const a of r.arcs) if (a.k === 'p') { used.set(a.e.i, (used.get(a.e.i) || 0) + 1); if (a.e.id) names.add(a.e.id); }
       // ancora tempo: aggiunge altri anelli invece di finire presto
-      for (let z = 0; z < 6 && g.t1 - t > 40; z++) { const t9 = t, go = u => plan(net, Object.assign({}, q, { start: g.end, t0: t, lunch: t < 770 && !ate(net, segs) ? q.lunch : 0, first: null, must: [], areas: [], ms: 260 }, u)), some = r => !r.fail && r.arcs.some(a => a.k === 'p');
+      for (let z = 0; z < (o.quick ? 3 : 6) && g.t1 - t > 40; z++) { const t9 = t, go = u => plan(net, Object.assign({}, q, { start: g.end, t0: t, lunch: t < 770 && !ate(net, segs) ? q.lunch : 0, first: null, must: [], areas: [], ms: o.quick ? 90 : 260 }, u)), some = r => !r.fail && r.arcs.some(a => a.k === 'p');
         // zona piccola: le piste nuove sono finite, ripete le migliori
-        let r2 = z < 3 ? await go({}) : { fail: 1 }; if (!some(r2)) r2 = await go({ used: new Map(), names: new Set() }); if (!some(r2)) r2 = await go({ used: new Map(), names: new Set(), relax: 0 }); if (!some(r2)) break; segs.push({ arcs: r2.arcs, o: r2.o }); t = r2.t / 60; for (const a of r2.arcs) if (a.k === 'p') used.set(a.e.i, (used.get(a.e.i) || 0) + 1); if (t - t9 < 5) break; } } }
+        let r2 = z < 3 ? await go({}) : { fail: 1 }; if (!some(r2) && !o.quick) r2 = await go({ used: new Map(), names: new Set() }); if (!some(r2) && !o.quick) r2 = await go({ used: new Map(), names: new Set(), relax: 0 }); if (!some(r2)) break; segs.push({ arcs: r2.arcs, o: r2.o }); t = r2.t / 60; for (const a of r2.arcs) if (a.k === 'p') used.set(a.e.i, (used.get(a.e.i) || 0) + 1); if (t - t9 < 5) break; } } }
     else segs.push({ arcs: [], o: q });
     if (g.stop) { const w = Math.max(0, g.stop.from - t); g.stop.dur += w * 60; g.stop.at = g.end; segs[segs.length-1].stop = g.stop; t += g.stop.dur / 60; if (g.last && t > tail.late) { const x = t - tail.late; if (x < 25) { g.stop.dur -= x * 60; t = tail.late; } else return Object.assign(await day(net, Object.assign({}, o, { ape: null }), tick), { noApe: o.ape[1] }); } } cur = g.end; }
   if (tail) segs.push({ arcs: tail.arcs, o: Object.assign({}, o, { relax: 0, lunch: 0 }) });
@@ -260,7 +261,7 @@ function onRoute(net, o, q, music) {
 /* cosa fare a un bivio: quale prendere e quale no */
 const forkTx = (v, no = 1) => `${v.side === 'centro' ? 'vai dritto' : v.side ? 'tieni la ' + v.side : 'bivio stretto, segui i cartelli'} per ${v.me} (${NAMES[v.mc]})${no ? '. Non ' + v.no.slice(0, 2).map(a => `${a.n} (${NAMES[a.c]})`).join(' o ') : ''}`;
 /* giro tranquillo: se senza piste dure non si gira, ammette solo i passaggi indispensabili, sempre piu facili di Pilat */
-async function ease(net, o) { if (o.soft && (o.must || []).length && !o.nomust && !o.chk) { const q = await ease(net, { ...o, nomust: 1 }); return q || ease(net, { ...o, must: [], nomust: 1 }); } const run = async okp => { const q = await day(net, { ...o, okp, ms: 90, eat: null, ape: null }, () => 0); return !q.fail && !((o.must || []).length && (q.missing.length || q.tooLate)) && q.arcs.reduce((t, a) => t + (a.k === 'p' ? a.e.L : 0), 0) > 9000 ? q : null; };
+async function ease(net, o) { if (o.soft && (o.must || []).length && !o.nomust && !o.chk) { const q = await ease(net, { ...o, nomust: 1 }); return q || ease(net, { ...o, must: [], nomust: 1 }); } const run = async okp => { const q = await day(net, { ...o, okp, ms: 90, quick: 1, eat: null, ape: null }, () => 0); return !q.fail && !((o.must || []).length && (q.missing.length || q.tooLate)) && q.arcs.reduce((t, a) => t + (a.k === 'p' ? a.e.L : 0), 0) > 9000 ? q : null; };
   if (!o.soft && !o.chk || await run([])) return []; if (o.chk) return null; const T = new Map(); for (const e of net.edges) if (e.k === 'p' && e.tough && e.sc < (net.lim || 1.2) && (e.c <= o.color) && !(o.avoid || []).includes(e.id)) T.set(e.gk, e.sc);
   const A = sssp(build(net, { ...o, soft: false }), o.start), C = [...T].filter(([k]) => net.edges.some(e => e.gk === k && A.d[e.a] < Infinity)).sort((a, b) => a[1]-b[1]).map(q => q[0]); if (!C.length) return null; let q = await run(C); if (!q) return null;
   // il gruppo piu facile che basta, poi solo quelle davvero usate
@@ -268,7 +269,7 @@ async function ease(net, o) { if (o.soft && (o.must || []).length && !o.nomust &
   let ok = C.slice(0, b); const us = ok.filter(k => q.arcs.some(v => v.k === 'p' && v.e.gk === k)); if (us.length < ok.length && await run(us)) ok = us; if (ok.length > 1) for (const k of ok.slice().reverse()) { const r = ok.filter(v => v !== k); if (await run(r)) ok = r; } return ok; }
 /* piste rosse solo per chi scia meglio: lascia il giro in un punto, fa una pista che nel giro non c'e e ritrova l'altra persona piu avanti, in orario */
 function solo(net, o, D, n = 4) {
-  const q = Object.assign({}, o, { soft: false, color: 1, pref: false, relax: false, must: [], okp: [], _c: null }), out = build(net, q), rev = out.map(() => []); for (const l of out) for (const a of l) rev[a.to].push(Object.assign({}, a, { from: a.to, to: a.from, o: a }));
+  const q = Object.assign({}, o, { soft: false, color: 1, cap: 999, pref: false, relax: false, must: [], okp: [], _c: null }), out = build(net, q), rev = out.map(() => []); for (const l of out) for (const a of l) rev[a.to].push(Object.assign({}, a, { from: a.to, to: a.from, o: a }));
   const ids = new Set(D.steps.flatMap(s => s.k === 'p' ? s.arcs.map(a => a.e.id) : [])), pos = []; let nd = null;
   D.steps.forEach((s, i) => { const f = s.arcs && s.arcs[0]; if (f) nd = f.from; if (nd != null && !s.car) pos.push({ n: nd, t: s.t, i }); if (s.arcs && s.arcs.length) nd = s.arcs[s.arcs.length-1].to; });
   const by = new Map(); for (const l of out) for (const a of l) if (a.k === 'p' && a.e.id && !ids.has(a.e.id)) by.has(a.e.id) ? by.get(a.e.id).push(a) : by.set(a.e.id, [a]);
