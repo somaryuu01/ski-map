@@ -10,6 +10,9 @@ function prep(net) {
     e.g = p.map((_, j) => { const a = Math.max(0, j-1), b = Math.min(p.length-1, j+2), d = e.s[b] - e.s[a]; return d > 8 ? (p[a][2] - p[b][2]) / d * 100 : 0; });
     e.g = e.g.map((v, j, G) => j && j < G.length-1 ? Math.max(Math.min(G[j-1], v), Math.min(Math.max(G[j-1], v), G[j+1])) : G.length > 2 ? Math.min(v, Math.max(G[j ? j-1 : 1], 0) + 6) : v);
     if (s > 40) e.max = Math.max(...e.g);
+    // tratti oltre il 25%: inizio, fine (interpolati tra i punti) e massimo
+    e.st = []; if (e.k === 'p' && s >= 15 && s <= 40 && e.drop / s > .25) e.st.push({ a: 0, z: s, m: e.drop / s * 100 }); if (e.k === 'p' && s > 40) { let b = null; for (let j = 0; j < p.length; j++) { const g = e.g[j], u = j ? e.g[j-1] : g, x = j && (g > 25) !== (u > 25) ? e.s[j-1] + (e.s[j]-e.s[j-1])*(25-u)/(g-u) : e.s[j]; if (g > 25) { if (!b) b = { a: x, z: x, m: g }; b.m = Math.max(b.m, g); b.z = e.s[j]; } else if (b) { b.z = x; e.st.push(b); b = null; } } if (b) e.st.push(b);
+      e.st = e.st.reduce((r, q) => { const l = r[r.length-1]; if (l && q.a - l.z < 15) { l.z = q.z; l.m = Math.max(l.m, q.m); } else r.push(q); return r; }, []).filter(q => q.z - q.a >= 15); }
     // tratti dolci di una rossa: almeno 300 m di fila mai oltre il 22%, facili come una blu
     e.runs = []; e.ez = 0; if (e.k === 'p' && e.c === 1) { let j0 = 0, last = 0; for (let j = 0; j <= p.length; j++) if (j === p.length || e.g[j] > 22) { const z = Math.min(j, p.length-1); if (e.s[z] - e.s[j0] > 300) { if (j0 > last) e.runs.push([last, j0, 0]); e.runs.push([j0, z, 1]); e.ez += e.s[z] - e.s[j0]; last = z; } j0 = j + 1; } if (e.runs.length && last < p.length-1) e.runs.push([last, p.length-1, 0]); e.ez /= s || 1; }
   });
@@ -142,6 +145,8 @@ function descents(net, o, n, end) {
     if (!cab) late = Math.min(late, 990 - t/60); return { cab, arcs, t, late, km: d.map(v => v/1000), max: mx, mp, dn, up, w }; };
   const sci = mk(false), cab = mk(true); return { sci, cab: cab && cab.dn.length ? cab : null };
 }
+/* il pranzo e gia in uno dei tratti fatti? */
+const ate = (net, segs) => segs.some(s => { if (!s.o.lunch) return false; let t = s.o.t0*60, hit = false; const st = stops(net, s.o); for (const a of s.arcs) { if (a.l && t < a.l.h[0]*60) t = a.l.h[0]*60; t += a.t; const r = st(a, t); if (r) { t += r.dur; if (r.kind === 'pranzo') hit = true; } } return hit; });
 /* giornata intera: mattina, pranzo scelto, pomeriggio, aperitivo, discesa */
 async function day(net, o, tick) {
   o = Object.assign({ color: 1, cap: 999, pace: 'medio', queue: 'normale', t0: 540, t1: 975, must: [], areas: [], avoid: [], ms: 1500 }, o);
@@ -152,7 +157,9 @@ async function day(net, o, tick) {
   for (const g of legs) { const q = Object.assign({}, o, { start: cur, end: g.end, t0: t, t1: g.t1, used, names, _c, lunch: E ? 0 : o.lunch, first: k ? null : o.first, must: k ? lost : o.must, areas: k ? [] : o.areas, ms: o.ms / legs.length, margin: 15 }), j = k++;
     if (g.end !== cur || g.t1 - t > 45) { const r = await plan(net, q, tick && (p => tick((j + p) / legs.length))); if (r.fail) { if (r.fail === 'orario' && g.stop) { const s = sssp(out, cur), arcs = []; for (let x = g.end; x !== cur;) { const v = s.pv[x]; arcs.push(v); x = v.from; } arcs.reverse(); segs.push({ arcs, o: q }); t += s.tm[g.end] / 60; late = 1; } else return r; } else { lost = r.missing.filter(v => typeof v === 'string'); if (!g.stop) miss.push(...lost); late += r.tooLate; segs.push({ arcs: r.arcs, o: r.o }); t = r.t / 60; for (const a of r.arcs) if (a.k === 'p') { used.set(a.e.i, (used.get(a.e.i) || 0) + 1); if (a.e.id) names.add(a.e.id); }
       // ancora tempo: aggiunge altri anelli invece di finire presto
-      for (let z = 0; z < 3 && g.t1 - t > 45; z++) { const t9 = t, r2 = await plan(net, Object.assign({}, q, { start: g.end, t0: t, lunch: t < 770 ? q.lunch : 0, first: null, must: [], areas: [], ms: 350 })); if (r2.fail || !r2.arcs.some(a => a.k === 'p')) break; segs.push({ arcs: r2.arcs, o: r2.o }); t = r2.t / 60; for (const a of r2.arcs) if (a.k === 'p') used.set(a.e.i, (used.get(a.e.i) || 0) + 1); if (t - t9 < 5) break; } } }
+      for (let z = 0; z < 6 && g.t1 - t > 40; z++) { const t9 = t, go = u => plan(net, Object.assign({}, q, { start: g.end, t0: t, lunch: t < 770 && !ate(net, segs) ? q.lunch : 0, first: null, must: [], areas: [], ms: 260 }, u)), some = r => !r.fail && r.arcs.some(a => a.k === 'p');
+        // zona piccola: le piste nuove sono finite, ripete le migliori
+        let r2 = z < 3 ? await go({}) : { fail: 1 }; if (!some(r2)) r2 = await go({ used: new Map(), names: new Set() }); if (!some(r2)) r2 = await go({ used: new Map(), names: new Set(), relax: 0 }); if (!some(r2)) break; segs.push({ arcs: r2.arcs, o: r2.o }); t = r2.t / 60; for (const a of r2.arcs) if (a.k === 'p') used.set(a.e.i, (used.get(a.e.i) || 0) + 1); if (t - t9 < 5) break; } } }
     else segs.push({ arcs: [], o: q });
     if (g.stop) { const w = Math.max(0, g.stop.from - t); g.stop.dur += w * 60; g.stop.at = g.end; segs[segs.length-1].stop = g.stop; t += g.stop.dur / 60; if (g.last && t > tail.late) { const x = t - tail.late; if (x < 25) { g.stop.dur -= x * 60; t = tail.late; } else return Object.assign(await day(net, Object.assign({}, o, { ape: null }), tick), { noApe: o.ape[1] }); } } cur = g.end; }
   if (tail) segs.push({ arcs: tail.arcs, o: Object.assign({}, o, { relax: 0, lunch: 0 }) });
@@ -206,8 +213,7 @@ function describe(net, res) {
     let d = 0; s.prof = []; for (const a of s.arcs) { a.e.p.forEach((q, j) => { if (j || !s.prof.length) s.prof.push({ d: d + a.e.s[j], z: q[2], g: a.e.g[j], x: q[0], y: q[1] }); }); d += a.e.L; }
     s.drop = Math.max(0, s.prof[0].z - s.prof[s.prof.length-1].z); s.max = Math.max(0, ...s.prof.map(q => q.g)); s.avg = s.drop / s.L * 100;
     const seg = (test, min) => { const r = []; let b = null; s.prof.forEach((q, j) => { if (test(q)) { if (!b) b = { a: q.d, m: q.g, z: q.d, j }; b.z = q.d; b.m = Math.max(b.m, q.g); b.mid = s.prof[(b.j + j) >> 1]; } else if (b) { r.push(b); b = null; } }); if (b) r.push(b); return r.filter(q => q.z - q.a >= min); };
-    const lim = s.c === 2 ? 45 : s.c === 1 ? 28 : 22;
-    s.steep = seg(q => q.g >= lim, 30).sort((a, b) => b.m - a.m).slice(0, 3).sort((a, b) => a.a - b.a);
+    const lim = 25; s.steep = []; { let d = 0; for (const a of s.arcs) { for (const q of a.e.st) { const l = s.steep[s.steep.length-1]; if (l && d + q.a - l.z < 30) { l.z = d + q.z; l.m = Math.max(l.m, q.m); } else s.steep.push({ a: d + q.a, z: d + q.z, m: q.m }); } d += a.e.L; } for (const q of s.steep) { const m = (q.a + q.z) / 2; q.mid = s.prof.reduce((b, v) => Math.abs(v.d - m) < Math.abs(b.d - m) ? v : b); } }
     s.max = s.steep.length ? Math.max(...s.steep.map(q => q.m)) : Math.min(s.max, lim);
     for (const q of s.steep) s.notes.push({ k: 'steep', d: q.a, len: q.z - q.a, m: q.m, p: q.mid });
     for (const q of seg(q => q.g < 4, 110).slice(0, 2)) s.notes.push({ k: 'flat', d: q.a, len: q.z - q.a, up: q.m < 0, p: q.mid });
@@ -226,8 +232,8 @@ function describe(net, res) {
   for (const s of S2) if (s.k === 'p') s.view = s.arcs.reduce((t, a) => t + (a.e.v || 0) * a.e.L, 0) / s.L;
   const pi = S2.filter(s => s.k === 'p'), sum = { km: 0, drop: 0, up: 0, lifts: 0, walk: 0, end: t, n: new Set(pi.filter(s => s.id).map(s => s.id)).size, byc: [0, 0, 0], bus: S2.filter(s => s.k === 'u' && s.l.ty === 'bus').length };
   for (const s of S2) { if (s.k === 'p') { sum.km += s.L / 1000; sum.drop += s.drop; s.arcs.forEach(a => sum.byc[a.e.c] += a.e.L / 1000); } else if (s.k === 'u') { if (s.l.ty !== 'bus') sum.lifts++; sum.up += Math.max(0, s.dz); } else sum.walk += s.L; }
-  const hot = []; for (const s of S2) if (s.k === 'p') for (const q of s.steep) if (q.m >= 24 && !hot.some(h => hyp(h.q.mid.x-q.mid.x, h.q.mid.y-q.mid.y) < 90)) hot.push({ s, q, line: s.prof.filter(v => v.d >= q.a-12 && v.d <= q.z+12).map(v => [v.x, v.y, v.z]) });
-  sum.hot = hot.sort((a, b) => b.q.m - a.q.m).slice(0, 6); sum.hot.forEach((h, i) => h.n = i + 1); sum.easy = pi.reduce((t, s) => t + s.arcs.reduce((u, a) => u + a.e.ez * a.e.L, 0), 0) / 1000;
+  const hot = []; for (const s of S2) if (s.k === 'p') for (const q of s.steep) if (!hot.some(h => hyp(h.q.mid.x-q.mid.x, h.q.mid.y-q.mid.y) < 90)) hot.push({ s, q, line: s.prof.filter(v => v.d >= q.a && v.d <= q.z).map(v => [v.x, v.y, v.z]) });
+  sum.hot = hot.sort((a, b) => b.q.m - a.q.m); sum.hot.forEach((h, i) => h.n = i + 1); sum.easy = pi.reduce((t, s) => t + s.arcs.reduce((u, a) => u + a.e.ez * a.e.L, 0), 0) / 1000;
   // ultimo impianto critico per il rientro
   let crit = null; S2.forEach(s => { if (s.k === 'u') { const m = s.l.h[1] - (s.t + s.wait) / 60; s.slack = m; if (!crit || m < crit.slack) crit = s; } }); sum.crit = crit;
   return { steps: S2, sum };
@@ -260,5 +266,21 @@ async function ease(net, o) { if (o.soft && (o.must || []).length && !o.nomust &
   // il gruppo piu facile che basta, poi solo quelle davvero usate
   let a = 1, b = C.length; while (a < b) { const m = a + b >> 1, t = await run(C.slice(0, m)); if (t) { b = m; q = t; } else a = m + 1; }
   let ok = C.slice(0, b); const us = ok.filter(k => q.arcs.some(v => v.k === 'p' && v.e.gk === k)); if (us.length < ok.length && await run(us)) ok = us; if (ok.length > 1) for (const k of ok.slice().reverse()) { const r = ok.filter(v => v !== k); if (await run(r)) ok = r; } return ok; }
-root.Ski = { ease, forkTx, ZONES, onRoute, prep, plan, day, descents, hutNode, describe, build, sssp, apts };
+/* piste rosse solo per chi scia meglio: lascia il giro in un punto, fa una pista che nel giro non c'e e ritrova l'altra persona piu avanti, in orario */
+function solo(net, o, D, n = 4) {
+  const q = Object.assign({}, o, { soft: false, color: 1, pref: false, relax: false, must: [], okp: [], _c: null }), out = build(net, q), rev = out.map(() => []); for (const l of out) for (const a of l) rev[a.to].push(Object.assign({}, a, { from: a.to, to: a.from, o: a }));
+  const ids = new Set(D.steps.flatMap(s => s.k === 'p' ? s.arcs.map(a => a.e.id) : [])), pos = []; let nd = null;
+  D.steps.forEach((s, i) => { const f = s.arcs && s.arcs[0]; if (f) nd = f.from; if (nd != null && !s.car) pos.push({ n: nd, t: s.t, i }); if (s.arcs && s.arcs.length) nd = s.arcs[s.arcs.length-1].to; });
+  const by = new Map(); for (const l of out) for (const a of l) if (a.k === 'p' && a.e.id && !ids.has(a.e.id)) by.has(a.e.id) ? by.get(a.e.id).push(a) : by.set(a.e.id, [a]);
+  const X = []; for (const [id, A] of by) { let b = null; for (const s of A) { const ch = [s]; let g = 1; while (g) { g = 0; const nx = A.filter(v => v.from === ch[ch.length-1].to && !ch.includes(v)).sort((x, y) => y.e.L-x.e.L)[0]; if (nx) { ch.push(nx); g = 1; } } const L = ch.reduce((t, v) => t+v.e.L, 0); if (!b || L > b.L) b = { L, ch }; } if (b.L >= 400 && b.ch.reduce((t, v) => t+(v.e.c === 1 ? v.e.L : 0), 0) > b.L*.4) X.push({ id, L: b.L, ch: b.ch, a: b.ch[0].from, b: b.ch[b.ch.length-1].to, t: b.ch.reduce((t, v) => t+v.t, 0), tough: b.ch.some(v => v.e.tough) }); }
+  const mF = new Map(), mB = new Map(), F = k => mF.get(k) || (mF.set(k, sssp(out, k)), mF.get(k)), B = k => mB.get(k) || (mB.set(k, sssp(rev, k)), mB.get(k)), C = [];
+  for (let i = 0; i < pos.length; i++) for (let j = i+1; j < pos.length; j++) { const p = pos[i], e = pos[j], dt = e.t-p.t; if (dt < 300) continue; if (dt > 5100 || D.steps[e.i-1].kind === 'pranzo') break; const f = F(p.n), b = B(e.n), seg = D.steps.slice(p.i, e.i), rest = seg.some(s => s.k === 'r'), stay = p.n === e.n && D.steps.slice(p.i, e.i).every(s => s.k === 'r');
+    for (const x of X) { const t = f.tm[x.a]+x.t+b.tm[x.b], sl = dt-t; if (!(sl >= 300) || sl > 1800 && !stay) continue; C.push({ x, p, e, sl, stay, v: x.L*(x.tough ? 1.3 : 1) - dt*.35 - sl*.5 + (stay ? 1500 : rest ? 300 : 0) }); } }
+  C.sort((a, b) => b.v-a.v); const R = [], tries = new Map();
+  for (const c of C) { if (R.length >= n) break; if (c.v < 0) break; if (R.some(r => r.id === c.x.id || c.p.t < r.t1 && c.e.t > r.t0)) continue; const k = c.x.id; if ((tries.get(k) || 0) > 40) continue; tries.set(k, (tries.get(k) || 0)+1);
+    const f = F(c.p.n), b = B(c.e.n), A = []; for (let v = c.x.a; v !== c.p.n;) { const a = f.pv[v]; A.push(a); v = a.from; } A.reverse(); A.push(...c.x.ch); for (let v = c.x.b; v !== c.e.n;) { const a = b.pv[v].o; A.push(a); v = a.to; }
+    let t = c.p.t, ok = 1, wk = 0; for (const a of A) { if (a.l) { if (t < a.l.h[0]*60) t = a.l.h[0]*60; if (t+a.w > (a.l.h[1]-20)*60) ok = 0; } if (a.k === 'w') wk += a.e ? a.e.L : 0; t += a.t; } if (!ok || wk > 450 || t > c.e.t-300) continue;
+    R.push({ id: c.x.id, L: c.x.L, max: Math.max(...c.x.ch.map(v => v.e.max)), tough: c.x.tough, arcs: A, t0: c.p.t, t1: c.e.t, slack: c.e.t-t, a: c.p.n, b: c.e.n, i: c.p.i, j: c.e.i, stay: c.stay, o: Object.assign({}, q, { t0: c.p.t/60, t1: c.e.t/60+30, start: c.p.n, end: c.e.n, first: null, lunch: 0, eat: null, ape: null }) }); }
+  return R.sort((a, b) => a.t0-b.t0); }
+root.Ski = { solo, ease, forkTx, ZONES, onRoute, prep, plan, day, descents, hutNode, describe, build, sssp, apts };
 })(typeof window !== 'undefined' ? window : globalThis);

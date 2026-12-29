@@ -18,7 +18,7 @@ const smooth = W.smooth = p => { if (p.length < 4) return p; let q = p.map(a => 
 W.init = function (canvas) {
   const mob = W.mob = Math.min(innerWidth, innerHeight) < 620;
   const r = W.r = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  r.setPixelRatio(Math.min(devicePixelRatio || 1, mob ? 1.75 : 2));
+  r.setPixelRatio(W.pr = Math.min(devicePixelRatio || 1, mob ? 2.5 : 2));
   const s = W.s = new T.Scene(); W.cam = new T.PerspectiveCamera(48, 1, 20, 110000); W.cam.position.set(-1500, 9500, 11500);
   s.fog = new T.Fog(0xc3d7e8, 14000, 95000); s.background = new T.Color(0xbcd6ec);
   W.sunL = new T.DirectionalLight(0xfff1dc, .85); s.add(W.sunL, new T.HemisphereLight(0xdcebff, 0x8f9aa8, .62));
@@ -94,40 +94,44 @@ function sky() {
 /* ---- nastri: larghezza che si adatta alla distanza ---- */
 const RV = `attribute vec3 dir;attribute vec4 dat;uniform float px,mn,mx,lift;varying float v,L,dd;varying vec3 col;attribute vec3 color;
   void main(){vec4 c=modelViewMatrix*vec4(position,1.);float d=max(1.,-c.z);float w=clamp(d*px,mn,mx);vec3 p=position+dir*dat.x*w;p.y+=dat.x*w*dat.y+lift;vec4 e=modelViewMatrix*vec4(p,1.);float k=min(.35,(w*.55+d*.004)/d);e.xyz*=1.-k;v=dat.x;L=dat.z;dd=d;col=color;gl_Position=projectionMatrix*e;}`;
-const RF = `uniform float op,near,time,mode;varying float v,L,dd;varying vec3 col;void main(){float a=abs(v);
-  if(mode>1.5){float s=fract(L/90.-time*.6-a*.35);vec3 c=mix(vec3(1.,.80,0.),vec3(1.,.95,.55),smoothstep(.55,.6,s)*(1.-smoothstep(.8,.85,s)));gl_FragColor=vec4(c,op);return;}
-  if(mode>.5){gl_FragColor=vec4(col,op);return;}
-  float n=near*(1.-smoothstep(500.,1400.,dd));float e=step(.72,a);vec3 c=mix(col,vec3(1.),e*(1.-n));float E=smoothstep(.955,.97,a);float cd=1.-smoothstep(12.,120.,dd);float st=.5+.5*sin(v*170.);float ed=1.-smoothstep(.80,.93,a);vec3 nc=mix(mix(vec3(.58,.67,.82),vec3(.86,.91,.98),st),col,E);float al=mix(op,max(E*.55,ed*(.07+.13*cd)),n);if(n>.5)c=nc;gl_FragColor=vec4(c,al);}`;
+const RF = `uniform float op,near,time,mode;varying float v,L,dd;varying vec3 col;void main(){float a=abs(v),fw=max(fwidth(v),.0001),aa=smoothstep(0.,1.6*fw,1.-a);
+  if(mode>1.5){float s=fract(L/90.-time*.6-a*.35);vec3 c=mix(vec3(1.,.80,0.),vec3(1.,.95,.55),smoothstep(.55,.6,s)*(1.-smoothstep(.8,.85,s)));gl_FragColor=vec4(c,op*aa);return;}
+  if(mode>.5){gl_FragColor=vec4(col,op*aa);return;}
+  float n=near*(1.-smoothstep(500.,1400.,dd));float e=smoothstep(.72-fw,.72+fw,a);vec3 c=mix(col,vec3(1.),e*(1.-n));float E=smoothstep(.955,.97,a);float cd=1.-smoothstep(12.,120.,dd);float st=.5+.5*sin(v*170.);float ed=1.-smoothstep(.80,.93,a);vec3 nc=mix(mix(vec3(.58,.67,.82),vec3(.86,.91,.98),st),col,E);float al=mix(op,max(E*.55,ed*(.07+.13*cd)),n);if(n>.5)c=nc;gl_FragColor=vec4(c,al*aa);}`;
 function rib(lines, o) {
   const P = [], D = [], A = [], C = [], I = []; const H = o.H || W.H;
   for (const l of lines) { const p = l.p, n = p.length; if (n < 2) continue; const b = P.length/3; let s = 0;
-    for (let i = 0; i < n; i++) { const a = p[Math.max(0, i-1)], z = p[Math.min(n-1, i+1)]; let dx = z[0]-a[0], dy = z[1]-a[1], q = hyp(dx, dy) || 1; dx /= q; dy /= q; if (i) s += hyp(p[i][0]-p[i-1][0], p[i][1]-p[i-1][1]);
+    for (let i = 0; i < n; i++) { const wd = Math.min(4, Math.max(1, i), Math.max(1, n-1-i)), a = p[Math.max(0, i-wd)], z = p[Math.min(n-1, i+wd)]; let dx = z[0]-a[0], dy = z[1]-a[1], q = hyp(dx, dy) || 1; dx /= q; dy /= q; if (i) s += hyp(p[i][0]-p[i-1][0], p[i][1]-p[i-1][1]);
       const nx = -dy, ny = dx, y = p[i][3] ? p[i][2] : H(p[i][0], p[i][1]), t = p[i][3] ? 0 : (H(p[i][0]+nx*10, p[i][1]+ny*10)-H(p[i][0]-nx*10, p[i][1]-ny*10))/20;
       for (const sd of [-1, 1]) { P.push(p[i][0], y, -p[i][1]); D.push(nx, 0, -ny); A.push(sd, t, s, 0); C.push(l.c[0], l.c[1], l.c[2]); } if (i) { const k = b+i*2; I.push(k-2, k-1, k, k, k-1, k+1); } } }
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('dir', new T.Float32BufferAttribute(D, 3)); g.setAttribute('dat', new T.Float32BufferAttribute(A, 4)); g.setAttribute('color', new T.Float32BufferAttribute(C, 3)); g.setIndex(I);
-  const m = new T.ShaderMaterial({ vertexShader: RV, fragmentShader: RF, transparent: true, side: T.DoubleSide, depthWrite: false, uniforms: { px: { value: o.px }, mn: { value: o.mn }, mx: { value: o.mx }, lift: { value: o.lift || .4 }, op: { value: o.op || 1 }, near: { value: 0 }, time: { value: 0 }, mode: { value: o.mode || 0 } } });
+  const m = new T.ShaderMaterial({ vertexShader: RV, fragmentShader: RF, extensions: { derivatives: true }, transparent: true, side: T.DoubleSide, depthWrite: false, uniforms: { px: { value: o.px }, mn: { value: o.mn }, mx: { value: o.mx }, lift: { value: o.lift || .4 }, op: { value: o.op || 1 }, near: { value: 0 }, time: { value: 0 }, mode: { value: o.mode || 0 } } });
   const r = new T.Mesh(g, m); r.renderOrder = o.ro || 1; r.frustumCulled = false; W.s.add(r); return r;
 }
 const rgb = h => [(h>>16&255)/255, (h>>8&255)/255, (h&255)/255];
 const parts = W.parts = e => e.runs.length && e.sm !== e.p ? e.runs.map(([a, b, z]) => ({ p: e.sm.slice(a*2, b*2+2), k: z ? 0 : e.c, c: rgb(PC[z ? 0 : e.c]) })) : [{ p: e.sm, k: e.c, c: rgb(PC[e.c]) }];
+/* pezzo di pista tra due distanze, sulla linea disegnata */
+const cut = (e, a, z) => { const p = e.sm, c = [0]; for (let i = 1; i < p.length; i++) c.push(c[i-1] + hyp(p[i][0]-p[i-1][0], p[i][1]-p[i-1][1])); const k = c[c.length-1]/e.L, at = d => { let i = 1; while (i < p.length-1 && c[i] < d) i++; const t = Math.max(0, Math.min(1, (d-c[i-1])/((c[i]-c[i-1]) || 1))); return p[i].map((v, j) => p[i-1][j]+(v-p[i-1][j])*t); }; a *= k; z *= k; return [at(a), ...p.filter((_, i) => c[i] > a+1 && c[i] < z-1), at(z)]; };
+const steep = E => E.flatMap(e => e.st.map(q => ({ p: cut(e, q.a, q.z), c: [1, .48, 0] })));
 function ribbons() {
   const all = W.net.edges.filter(e => e.k === 'p').flatMap(parts);
   W.rp = [0, 1, 2].map(c => rib(all.filter(q => q.k === c), { px: W.mob ? .0072 : .0046, mn: 13, mx: 75, ro: 3-c }));
+  W.rs = rib(steep(W.net.edges.filter(e => e.k === 'p')), { px: W.mob ? .0050 : .0032, mn: 9, mx: 52, ro: 4.7, mode: 1, lift: .55 });
 }
 /* piste scelte da te: bordo giallo, sempre ben visibili, dentro o fuori dal giro */
-W.mark = E => { for (const k of ['rm', 'rn']) if (W[k]) { W.s.remove(W[k]); W[k].geometry.dispose(); W[k].material.dispose(); W[k] = null; } if (!E.length) return;
-  W.rm = rib(E.map(e => ({ p: e.sm, c: [1, .78, 0] })), { px: W.mob ? .029 : .018, mn: 14, mx: 160, ro: 4, lift: .45 }); W.rn = rib(E.flatMap(parts), { px: W.mob ? .0111 : .0065, mn: 10, mx: 74, ro: 4.5, lift: .48 }); };
+W.mark = E => { for (const k of ['rm', 'rn', 'ro']) if (W[k]) { W.s.remove(W[k]); W[k].geometry.dispose(); W[k].material.dispose(); W[k] = null; } if (!E.length) return;
+  W.rm = rib(E.map(e => ({ p: e.sm, c: [1, .78, 0] })), { px: W.mob ? .029 : .018, mn: 14, mx: 160, ro: 4, lift: .45 }); W.rn = rib(E.flatMap(parts), { px: W.mob ? .0111 : .0065, mn: 10, mx: 74, ro: 4.5, lift: .48 }); W.ro = rib(steep(E), { px: W.mob ? .0111 : .0065, mn: 10, mx: 74, ro: 4.8, mode: 1, lift: .6 }); };
 W.setRoute = function (steps, hot) {
   for (const k of ['rg', 'rr', 'rl', 'rh']) if (W[k]) { W.s.remove(W[k]); W[k].geometry.dispose(); W[k].material.dispose(); W[k] = null; }
-  for (const r of W.rp) r.material.uniforms.op.value = steps ? .36 : 1; W.ll.material.uniforms.op.value = steps ? .4 : .95;
+  for (const r of W.rp) r.material.uniforms.op.value = steps ? .36 : 1; W.rs.material.uniforms.op.value = steps ? .4 : 1; W.ll.material.uniforms.op.value = steps ? .4 : .95;
   if (!steps) return; const px = W.mob ? .0150 : .0088, ln = steps.filter(s => s.pts.length > 1 && s.k !== 'r');
   W.rg = rib(ln.filter(s => s.k !== 'u').map(s => ({ p: s.k === 'p' ? s.line || s.pts : s.pts, c: [.06, .125, .17] })), { px, mn: 11, mx: 100, mode: 2, ro: 5, lift: .5 });
   W.rl = rib(ln.filter(s => s.k === 'u').map(s => ({ p: cable(s.l, s.rev), c: [.06, .125, .17] })), { px: px*.42, mn: .6, mx: 30, mode: 1, ro: 5 });
   W.rr = rib(ln.filter(s => s.k === 'p').flatMap(s => s.arcs.flatMap(a => parts(a.e))), { px: px*.74, mn: 13, mx: 74, ro: 6, mode: 0, lift: .7 }); W.flat(W.map2 !== false);
-  if (hot && hot.length) W.rh = rib(hot.map(h => ({ p: h.line, c: [1, .48, 0] })), { px: px*.8, mn: 1.5, mx: 46, ro: 7, mode: 1, lift: .9, op: .95 });
+  const hs = steep([...new Set(ln.filter(s => s.k === 'p').flatMap(s => s.arcs.map(a => a.e)))]); if (hs.length) W.rh = rib(hs, { px: px*.56, mn: 9, mx: 56, ro: 7, mode: 1, lift: .9 });
 };
 /* sulla mappa il giro ha il bordo bianco, seguendo lo sciatore diventa la riga gialla da seguire */
-W.live = on => { W.lv = on; W.nav.visible = on; W.me.visible = !on; for (const r of W.rp) r.material.uniforms.op.value = on ? .8 : .14; if (W.rr) W.rr.visible = !on; W.ll.material.uniforms.op.value = on ? .8 : .18; W.flat(!on); };
+W.live = on => { W.rs.visible = !on; W.lv = on; W.nav.visible = on; W.me.visible = !on; for (const r of W.rp) r.material.uniforms.op.value = on ? .8 : .14; if (W.rr) W.rr.visible = !on; W.ll.material.uniforms.op.value = on ? .8 : .18; W.flat(!on); };
 W.flat = on => { W.map2 = on; if (W.tm) W.tm.uniforms.mm.value = on ? 1 : 0; if (W.rg) W.rg.material.uniforms.mode.value = on ? 1 : 2; if (W.rl) W.rl.material.uniforms.mode.value = on ? 1 : 2; };
 /* ---- paletti colorati ai bordi, come in pista ---- */
 function poles() {
