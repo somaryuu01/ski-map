@@ -13,18 +13,56 @@ function prep(r) {
   wp = []; r.st.forEach((s, i) => { if (s.k === 'r') return; s.a = r.C[s.i0]; s.b = r.C[s.i1]; wp.push({ d: s.a, i }); for (const n of s.no) { n.at = s.a + n.d/(s.L || 1)*(s.b-s.a); if (n.k === 'fork' || n.k === 'steep') wp.push({ d: Math.max(s.a, n.at-20), i }); } }); wp.sort((a, b) => a.i-b.i || a.d-b.d); return r;
 }
 const at = d => { const C = A.C; let a = 0, b = C.length-1; d = Math.max(0, Math.min(C[b], d)); while (b-a > 1) { const m = (a+b)>>1; C[m] <= d ? a = m : b = m; } const f = (d-C[a])/((C[b]-C[a]) || 1); return { x: A.X[a]+(A.X[b]-A.X[a])*f, y: A.Y[a]+(A.Y[b]-A.Y[a])*f, z: A.Z[a]+(A.Z[b]-A.Z[a])*f, i: A.own[f > .5 ? b : a] }; };
+const tAt = d => { const s = A.st[at(d).i], f = Math.max(0, Math.min(1, (d-s.a)/((s.b-s.a) || 1))); return s.k === 'u' && d-s.a < 40 ? s.t : s.t+s.dur*f; };
 const xy = (la, lo) => [(lo-A.lon0)*D2*A.K, (Math.asinh(Math.tan(la*D2))-Math.asinh(Math.tan(A.lat0*D2)))*A.K];
 /* punto del giro piu vicino: prima vicino a dove ero, poi ovunque. Il giro ripassa dagli stessi posti, quindi conta l'ordine */
 function match(x, y, acc) {
   const scan = (lo, hi, w) => { let b = null; for (let i = 1; i < A.X.length; i++) { if (A.C[i] < lo || A.C[i-1] > hi || A.C[i] === A.C[i-1]) continue; const dx = A.X[i]-A.X[i-1], dy = A.Y[i]-A.Y[i-1], t = Math.max(0, Math.min(1, ((x-A.X[i-1])*dx+(y-A.Y[i-1])*dy)/(dx*dx+dy*dy))), d = hyp(x-A.X[i-1]-dx*t, y-A.Y[i-1]-dy*t), p = A.C[i-1]+t*(A.C[i]-A.C[i-1]), v = d + w(p); if (!b || v < b.v) b = { v, d, p, s: Math.sign(dx*(y-A.Y[i-1])-dy*(x-A.X[i-1])) }; } return b; };
   const near = lastFix ? scan(prog-80, prog+700, p => Math.abs(p-prog)*.02) : null; if (near && near.d < 45 + acc) return near;
-  const lif = p => { const s = A.st[at(p).i]; return s.k === 'u' && p-s.a > 60 && s.b-p > 60 ? 150 : 0; }, all = scan(-1, 1e9, p => lif(p) + (lastFix ? (p < prog ? 60 : 0) + Math.min(60, Math.abs(p-prog)*.004) : p*.002)); return all.d < 30 + acc && all.v < 150 || !near ? all : near.d < all.d + 40 ? near : all;
+  // appena aperta: se il giro passa due volte di qui, vale il passaggio piu vicino all'ora di adesso
+  const tm = !lastFix && A.date === day(Date.now()) && A.st[0].t != null ? sec(Date.now()) : 0;
+  const lif = p => { const s = A.st[at(p).i]; return s.k === 'u' && p-s.a > 60 && s.b-p > 60 ? 150 : 0; }, all = scan(-1, 1e9, p => lif(p) + (lastFix ? (p < prog ? 60 : 0) + Math.min(60, Math.abs(p-prog)*.004) : tm ? Math.min(60, Math.abs(tAt(p)-tm)/60*.7) : p*.002)); return all.d < 30 + acc && all.v < 150 || !near ? all : near.d < all.d + 40 ? near : all;
 }
+/* ---------- code misurate: da quando rallenti alla partenza a quando l'impianto si muove con te ---------- */
+const WK = 'ski-map-code', day = t => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }, sec = t => { const d = new Date(t); return d.getHours()*3600 + d.getMinutes()*60 + d.getSeconds(); };
+const wLoad = () => { try { return JSON.parse(localStorage.getItem(WK)) || []; } catch { return []; } }, wSave = L => { try { localStorage.setItem(WK, JSON.stringify(L.slice(-40))); } catch {} };
+/* ultima attesa di oggi per impianto, nelle ultime 3 ore */
+const waits = () => { const o = {}, n = Date.now(); for (const q of wLoad()) if (q.d === day(n) && n-q.t < 108e5) o[q.i] = q.w; return o; };
+const mm = s => s < 60 ? 'meno di un minuto' : Math.round(s/60) === 1 ? 'un minuto' : Math.round(s/60) + ' minuti', hh = s => Math.floor(s/3600) + ':' + String(Math.floor(s/60)%60).padStart(2, '0');
+let Q = new Map(), qPrev = 0, qLast = null, qNew = null, qRide = -1;
+const onLine = (p, x, y) => { let b = null, s = 0; for (let i = 1; i < p.length; i++) { const dx = p[i][0]-p[i-1][0], dy = p[i][1]-p[i-1][1], L = hyp(dx, dy) || 1, t = Math.max(0, Math.min(1, ((x-p[i-1][0])*dx+(y-p[i-1][1])*dy)/(L*L))), d = hyp(x-p[i-1][0]-dx*t, y-p[i-1][1]-dy*t); if (!b || d < b.d) b = { d, s: s+t*L }; s += L; } b.L = s; return b; };
+function queue(f) {
+  if (!window.__lifts || f.acc > 50) return; const gap = f.t-qPrev; qPrev = f.t; const st = A.st[act];
+  for (const l of (queue.l = queue.l || window.__lifts())) for (const rev of st.k === 'u' && st.li === l.i && st.rev ? [1] : [0]) { const p = rev ? l.p.slice().reverse() : l.p, k = l.i + (rev ? 'r' : ''), d0 = hyp(f.x-p[0][0], f.y-p[0][1]); let z = Q.get(k); if (d0 > 2500 && !z) continue; const q = onLine(p, f.x, f.y), slow = f.v == null || isNaN(f.v) || f.v < 1.6;
+    if (d0 < 70) { if (!z && slow) { z = { t0: f.t, sure: gap < 9e4, s: q.s, up: 0 }; const j = A.st.findIndex((s, i) => i >= act && s.li === l.i), b = j > 0 && A.st[j-1]; if (b && b.k === 'r' && j-act < 2) z.rest = 1; Q.set(k, z); } if (z) { z.s = q.s; z.up = 0; } continue; }
+    if (!z || z.done) { if (z && d0 > 200 && q.d > 80) Q.delete(k); continue; }
+    if (q.d < 25 + f.acc*.5 && q.s > 90 && q.s > z.s+12) { z.up++; z.s = q.s; if (z.up < 2) continue; z.done = 1; qRide = l.i; const tb = f.t - q.s/(q.L/l.s)*1000, w = Math.max(0, Math.round((tb-z.t0)/1000)); for (const [a, v] of Q) if (a !== k && !v.done) Q.delete(a); if (!z.sure || z.rest || w > 3600) continue;
+      const e = { i: l.i, n: l.n, d: day(f.t), t: Math.round(z.t0), w }; wSave([...wLoad(), e]); qNew = e; qLast = f.t; if (w >= 60) speak('q' + e.t, `Hai aspettato ${mm(w)}.`); }
+    else if (d0 > 200 && q.d > 80) Q.delete(k); else if (q.d < 80) z.s = Math.min(z.s, q.s); }
+}
+/* minuti di coda in corso sull'impianto che devi prendere */
+const curU = () => { const s = A.st[act]; if (s.k === 'u') return prog-s.a < 40 ? act : -1; const n = A.st[act+1]; return n && n.k === 'u' && s.b-prog < 90 ? act+1 : -1; };
+const inQ = () => { const s = A.st[curU()], z = s && Q.get(s.li + (s.rev ? 'r' : '')); return z && !z.done && !z.rest ? (Date.now()-z.t0)/1000 : -1; };
+/* a che ora finisci davvero, con l'ora vera, il punto in cui sei e le code misurate */
+function eta() {
+  if (!A || manual || off || !fix || fix.far || A.date !== day(Date.now()) || A.st[act].t == null) return null; const W8 = waits(), now = sec(Date.now()), s = A.st[act], fr = Math.max(0, Math.min(1, (prog-s.a)/((s.b-s.a) || 1))), pv = A.st[act-1]; const z = inQ(), cu = curU(); let T = pv && pv.k === 'r' && prog-s.a < 60 ? Math.max(now, s.t) : now, low = null; const T0 = T, W = q => W8[q.li] >= 0 ? W8[q.li] : q.w;
+  const lift = (q, w) => { const m = q.cl-(T+w); if (!low || m < low.m) low = { m, n: q.ln, cl: q.cl, at: T+w, li: q.li }; T += w + q.dur-q.w; };
+  if (s.k === 'u') { if (prog-s.a > 40) T += (s.dur-s.w)*(1-fr); else lift(s, z >= 0 ? Math.max(0, W(s)-z) : W(s)); } else T += s.dur*(1-fr);
+  for (let i = act+1; i < A.st.length; i++) { const q = A.st[i]; if (q.k === 'u') lift(q, i === cu && z >= 0 ? Math.max(0, W(q)-z) : W(q)); else if (q.kind === 'aperitivo') T = Math.max(Math.min(q.t+q.dur, T+q.dur), T+Math.min(q.dur, 2700)); else T += q.dur; }
+  const e = A.st[A.st.length-1], pe = e.t+e.dur; return { end: T, late: T-pe, low, now: T0 };
+}
+function times() {
+  const b = $('lvZ'), e = eta(), z = inQ(), P = []; let w = 0; if (z >= 60) P.push(`In coda da ${mm(z)}`); else if (qNew && Date.now()-qLast < 6e5) P.push(`Coda a ${qNew.n}: ${mm(qNew.w)}`);
+  if (e) { P.push(`${A.fin || 'Fine'} verso le ${hh(e.end)}${A.meet && e.end > A.meet+60 ? `, il ritrovo è alle ${hh(A.meet)}` : e.late > 480 ? `, ${mm(e.late)} di ritardo` : ''}`); if (A.meet && e.end > A.meet+60) { w = 1; speak('mt', `Attenzione. Arrivi al ritrovo verso le ${hh(e.end)}. Avvisa l'altra persona.`); }
+    const l = e.low; if (l && l.m < 600 && e.late > 120) { w = 1; const t = l.m < 0 ? `Non arrivi in tempo a ${l.n}: chiude alle ${hh(l.cl)}. Tocca Torna all'auto.` : `Poco margine: ${l.n} chiude alle ${hh(l.cl)}, ci arrivi verso le ${hh(l.at)}. Salta la prossima sosta.`; P.splice(0, P.length, t); speak('low' + l.li + (l.m < 0 ? 'x' : ''), t); } }
+  b.hidden = !P.length; const t = P.join('. '); if ($('lvZt').textContent !== t) $('lvZt').textContent = t; b.classList.toggle('w', !!w); $('lvZx').hidden = !(qNew && z < 60 && !w && Date.now()-qLast < 6e5);
+}
+$('lvZx').addEventListener('click', () => { if (!qNew) return; wSave(wLoad().filter(q => !(q.i === qNew.i && q.t === qNew.t))); qNew = null; ui(); });
 function onGps(p) {
   const c = p.coords, [x, y] = xy(c.latitude, c.longitude), acc = Math.min(60, c.accuracy || 20); fix = { x, y, acc, v: c.speed, h: c.heading, la: c.latitude, lo: c.longitude, al: c.altitude, t: Date.now() }; const m = match(x, y, acc);
   if (m.d > 5000) { manual = true; fix.far = m.d; sos(); ui(); return; } sos(); if (manual) { manual = false; if (!lastFix) said.clear(); }
   const wh = window.__where ? window.__where(x, y) : null; wrN = wh && acc < 35 && m.d > 16 + acc*.4 && wh.d < 22 + acc*.3 && wh.d < Math.min(m.d, wh.m) - 10 && A.st[act].k !== 'u' ? wrN+1 : 0; wrong = wrN > 1 ? wh : null; offN = m.d > 55 + acc*.7 || wrong ? Math.max(offN+1, wrong ? 2 : 0) : 0; off = offN > 1 ? m.d : 0; side = m; if (!off) { prog = m.p; act = at(prog).i; } lastFix = Date.now(); fast = (c.speed || 0) > 2.5 ? Date.now() : fast;
-  if (!hasC && c.heading != null && c.speed > 1.5) aOff = null; talk(); ui();
+  if (!hasC && c.heading != null && c.speed > 1.5) aOff = null; queue(fix); talk(); ui();
 }
 /* ---------- bussola: matrice telefono -> terra (est, nord, alto) ---------- */
 function onOri(e) {
@@ -58,7 +96,7 @@ function talk() {
 function ui() {
   if (!A || $('lv').hidden) return; const s = A.st[act], q = say(), ski = Date.now()-fast < 4000 && s.k === 'p'; $('lvI').className = 'sg ' + (s.k === 'p' ? 'c'+s.c : 'sq'); $('lvI').textContent = q.w && off ? '!' : q.side === 'sinistra' ? '↖' : q.side === 'destra' ? '↗' : s.k === 'w' ? 'P' : '↑'; $('lvT').textContent = q.t; $('lvX').textContent = q.x; $('lvX').classList.toggle('w', !!q.w); $('lvS').hidden = !ski || !cam3; $('lvH').classList.toggle('al', !!off); $('lvM').hidden = !manual;
   $('lvG').textContent = manual && !cam3 && !(fix && fix.far) ? 'Senza GPS: tocca Avanti a ogni punto' : ski && !cam3 ? 'Guarda la pista: ti avviso con la voce' : !manual ? `GPS attivo, precisione ${Math.round(fix.acc)} m${hasC ? '' : ''}` : fix && fix.far ? `Sei a ${Math.round(fix.far/1000)} km dal giro. Prova le tappe con Avanti` : `Senza GPS: tocca Avanti a ogni punto${hasC ? '' : '. Senza bussola: inquadra la pista davanti a te'}`;
-  const k = wp.findIndex(w => w.i > act || w.i === act && w.d > prog+1); $('lvB').disabled = prog <= 0 && !act; $('lvN').disabled = k < 0;
+  const k = wp.findIndex(w => w.i > act || w.i === act && w.d > prog+1); $('lvB').disabled = prog <= 0 && !act; $('lvN').disabled = k < 0; times();
 }
 function step(v) { let i = wp.findIndex(w => w.i > act || w.i === act && w.d > prog+1); if (i < 0) i = wp.length; i = v > 0 ? i : i-2; const w = wp[Math.max(0, Math.min(wp.length-1, i))]; prog = w.d+.5; act = w.i; off = 0; if (v > 0) { said.delete('s'+act); talk(); } ui(); }
 /* ---------- disegno ---------- */
@@ -86,7 +124,7 @@ function sos() { if ($('lvP').hidden) return; const s = A.st[act], ok = fix && D
 $('lvC2').addEventListener('click', again); $('lvC1').addEventListener('click', back); $('lvC3').addEventListener('click', () => { $('lvP').hidden = false; sos(); $('lvP').querySelector('a').focus({ preventScroll: true }); }); $('lvW').addEventListener('click', () => { $('lvP').hidden = true; $('lvC3').focus({ preventScroll: true }); });
 /* ---------- apertura ---------- */
 async function open(d) {
-  A = load(); if (!A) return; prep(A); $('lv').hidden = false; prog = 0; act = wp[0].i; if (d > 0) { prog = Math.min(A.C[A.C.length-1], d); act = at(prog).i; } off = offN = 0; fix = null; manual = true; lastFix = 0; said.clear(); M = null; aOff = null; hasC = false; camOk = false; cam3 = false; wrong = null; forceH = 0; $('lvC1').textContent = 'Torna all\'auto'; $('lvE').hidden = true; mode(); ui();
+  A = load(); if (!A) return; prep(A); $('lv').hidden = false; prog = 0; act = wp[0].i; if (d > 0) { prog = Math.min(A.C[A.C.length-1], d); act = at(prog).i; } off = offN = 0; fix = null; manual = true; lastFix = 0; said.clear(); M = null; aOff = null; hasC = false; camOk = false; cam3 = false; wrong = null; forceH = 0; Q = new Map(); qPrev = 0; qNew = null; $('lvC1').textContent = 'Torna all\'auto'; $('lvE').hidden = true; mode(); ui();
   try { localStorage.setItem(KEY + '-on', String(prog)); } catch {}
   const iv = [DeviceOrient(), gps()]; await Promise.allSettled(iv); cancelAnimationFrame(raf); raf = requestAnimationFrame(draw); try { lock = await navigator.wakeLock.request('screen'); } catch {} talk(); ui();
 }
@@ -111,5 +149,5 @@ document.addEventListener('visibilitychange', async () => { if (!document.hidden
 setInterval(() => { if (!$('lv').hidden) ui(); }, 1000);
 /* chiusura durante il giro: solo cio che devi ancora fare */
 window.addEventListener('stato', () => { if (!A || $('lv').hidden || !window.__check) return; const c = window.__check(act); if (!c || !c.no.length) return; const t = `${c.no.slice(0, 2).join(' e ')}: risulta chiuso. Tocca Torna all'auto o chiedi al personale.`; $('lvE').hidden = false; $('lvE').textContent = t; speak('ct' + c.no[0], 'Attenzione. ' + t); });
-window.Live = { nav, open, close, load, save(r) { try { localStorage.setItem(KEY, JSON.stringify(r)); return true; } catch { return false; } }, was() { try { return localStorage.getItem(KEY + '-on'); } catch { return null; } }, clear() { try { localStorage.removeItem(KEY + '-on'); } catch {} }, get state() { return { prog, act, off, manual, hasC, camOk, cam3, wrong, head: heading(), bg: A && bearing(), txt: A && say(), n: A && A.st[act].n }; } };
+window.Live = { waits, eta, nav, open, close, load, save(r) { try { localStorage.setItem(KEY, JSON.stringify(r)); return true; } catch { return false; } }, was() { try { return localStorage.getItem(KEY + '-on'); } catch { return null; } }, clear() { try { localStorage.removeItem(KEY + '-on'); } catch {} }, get state() { return { prog, act, off, manual, hasC, camOk, cam3, wrong, head: heading(), bg: A && bearing(), txt: A && say(), n: A && A.st[act].n }; } };
 })();

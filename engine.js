@@ -66,7 +66,7 @@ function build(net, o) {
     if (o.zone && !o.zone.includes(l.r) || o.zone && l.ty === 'bus') continue;
     if (o.board && l.ty === 'platter') continue;
     if (l.ty === 'magic_carpet' || l.ty === 'rope_tow') continue;
-    const big = l.ty === 'gondola' || l.ty === 'cable_car', w = l.ty === 'bus' ? 900 : QUEUE[o.queue] * (l.ty === 'platter' ? .5 : big ? 1.2 : 1) + (l.ty === 'cable_car' ? 180 : l.ty === 'funicular' ? 150 : 0);
+    const big = l.ty === 'gondola' || l.ty === 'cable_car', w = o.wait && o.wait[l.i] >= 0 ? Math.max(30, o.wait[l.i]) : l.ty === 'bus' ? 900 : QUEUE[o.queue] * (l.ty === 'platter' ? .5 : big ? 1.2 : 1) + (l.ty === 'cable_car' ? 180 : l.ty === 'funicular' ? 150 : 0);
     const wire = l.ty !== 'bus' && l.r !== '11';
     add(l.a, l.b, { k: 'u', l, w, t: l.s + w, c: l.s + w + (l.ty === 'bus' ? 900 : 0) });
     if (l.both) add(l.b, l.a, { k: 'u', l, rev: 1, w: w * .4, t: l.s + w * .4, c: l.s + w * .4 + (wire ? 900 : l.ty === 'bus' ? 900 : 0), down: wire ? 1 : 0 });
