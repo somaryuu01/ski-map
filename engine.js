@@ -239,6 +239,44 @@ function describe(net, res) {
   let crit = null; S2.forEach(s => { if (s.k === 'u') { const m = s.l.h[1] - (s.t + s.wait) / 60; s.slack = m; if (!crit || m < crit.slack) crit = s; } }); sum.crit = crit;
   return { steps: S2, sum };
 }
+/* rimette in fila gli orari dopo una modifica: un solo pranzo, e le attese prima di una sosta fissa si accorciano */
+function retime(net, q, segs, old) {
+  let t = q.o.t0 * 60, had = false, k = 0; const want = segs.some(g => g.o.lunch);
+  return segs.map(g => { const o = { ...g.o, t0: t/60, lunch: had ? 0 : g.o.lunch }; if (want && !had && o.lunch && o.t0 >= 780) o.t0 = 779; const st = stops(net, o);
+    for (const a of g.arcs) { if (a.l && t < a.l.h[0]*60) t = a.l.h[0]*60; t += a.t; const s = st(a, t); if (s) { t += s.dur; if (s.kind === 'pranzo') had = true; } }
+    const n = { ...g, o }; if (g.stop) { const b = (g.stop.kind === 'pranzo' ? q.o.lunch || 60 : q.o.apeD || 45)*60, p = old[k++], from = p ? p.t + p.dur - b : t; n.stop = { ...g.stop, dur: Math.min(g.stop.dur, b + Math.max(0, from-t)) }; t += n.stop.dur; } return n; });
+}
+/* cambia una pista sola in un giro gia fatto: la inserisce (add) o la toglie (cut) e lascia uguale tutto il resto */
+function edit(net, q, { add, cut }) {
+  const id = add || cut, segs0 = q.segs || [{ arcs: q.arcs, o: q.o }], has = a => a.k === 'p' && a.e.id === id, D0 = describe(net, q), fixed = D0.steps.filter(s => s.k === 'r' && segs0.some(g => g.stop && g.stop.h[1] === s.name)), end0 = D0.sum.end, sl0 = D0.sum.crit ? D0.sum.crit.slack : 99, vis = d => d.steps.filter(s => s.k === 'r').map(s => s.name), v0 = vis(D0), keepM = (q.o.must || []).filter(m => m !== id), lim = Math.max(end0, (q.o.t1 + 15)*60), last = segs0.reduce((m, g, i) => g.stop && g.stop.kind === 'aperitivo' ? i : m, 1e9);
+  const tE = [...new Set(net.edges.filter(e => e.k === 'p' && e.tough && e.sc < (net.lim || 1.2) && !(q.o.avoid || []).includes(e.id)).map(e => e.gk))], base = { ...q.o, must: keepM, avoid: cut ? [...(q.o.avoid || []), cut] : (q.o.avoid || []).filter(x => x !== id) };
+  const lev = [base]; if (add) { if (q.o.soft) lev.push({ ...base, okp: [...new Set([...(q.o.okp || []), ...tE])] }); if (q.o.zone) lev.push(...lev.map(o => ({ ...o, zone: null }))); }
+  for (const o of lev) {
+    const out = build(net, o); let ch = [];
+    if (add) { // la pista chiesta entra anche se e fuori dai limiti, i collegamenti no
+      const A = build(net, { ...o, color: 2, cap: 999, soft: false }).flat().filter(has); for (const a of A) if (!out[a.from].some(b => b.k === 'p' && b.e === a.e)) out[a.from].push(a);
+      let L = 0; for (const s of A) { const c = [s]; for (;;) { const nx = A.filter(x => x.from === c[c.length-1].to && !c.includes(x)).sort((x, y) => y.e.L-x.e.L)[0]; if (!nx) break; c.push(nx); } const l = c.reduce((t, a) => t+a.e.L, 0); if (l > L) { L = l; ch = c; } } if (!ch.length) return null; }
+    const own = new Set(o.okp || []), okp0 = new Set(q.o.okp || []); if (o.soft) for (const l of out) for (const a of l) if (a.k === 'p' && a.e.tough && own.has(a.e.gk) && !okp0.has(a.e.gk) && !has(a)) a.c += 900;
+    const memo = new Map(), S = n => { let x = memo.get(n); if (!x) memo.set(n, x = sssp(out, n)); return x; }, P = (a, b) => { const x = S(a), p = []; if (x.d[b] === Infinity) return null; for (let n = b; n !== a;) { const v = x.pv[n]; p.push(v); n = v.from; } return p.reverse(); };
+    const cnt = new Map(); for (const a of q.arcs) if (a.k === 'p') cnt.set(a.e.i, (cnt.get(a.e.i) || 0) + 1);
+    let cur = q; const grp = L => { const R = [[]]; L.forEach((g, i) => { R[R.length-1].push(i); if (g.stop && i < L.length-1) R.push([]); }); return R; }, more = () => add ? cur === q : (cur.segs || segs0).some(g => g.arcs.some(has));
+    for (let z9 = 0; z9 < 20 && more(); z9++) { const G = cur.segs || [{ arcs: cur.arcs, o: cur.o }], C = [];
+      const GR = grp(G).map(l => ({ l, arcs: l.flatMap(k => G[k].arcs), own: l.flatMap(k => G[k].arcs.map(() => k)) }));
+      GR.forEach((g, si) => { if (!g.arcs.length || add && g.l[0] > last || cut && si !== GR.findIndex(x => x.arcs.some(has))) return; const n = g.arcs.length, N = [g.arcs[0].from, ...g.arcs.map(a => a.to)], T = [0], M = [0]; g.arcs.forEach((a, i) => { T.push(T[i]+a.t); M.push(M[i]+(a.k === 'p' && keepM.includes(a.e.id) ? 1 : 0)); }); const f = g.arcs.findIndex(has), z = f + g.arcs.slice(f).findIndex(a => !has(a)) + (g.arcs.slice(f).every(has) ? n-f+1 : 0);
+        for (let i = 0; i <= (cut ? f : n); i++) for (let j = cut ? z : i; j <= n; j++) { if (M[j] > M[i]) continue; const a = add ? S(N[i]) : null, e = add ? S(ch[ch.length-1].to) : S(N[i]), d = add ? a.d[ch[0].from] + e.d[N[j]] : e.d[N[j]]; if (d === Infinity) continue;
+          const dt = (add ? a.tm[ch[0].from] + ch.reduce((t, v) => t+v.t, 0) + e.tm[N[j]] : e.tm[N[j]]) - (T[j]-T[i]), extra = add ? d - a.tm[ch[0].from] - e.tm[N[j]] : 0; if (end0 + dt > lim + 1200) continue;
+          // togliere una pista che nel giro si ripete costa poco, toglierne una unica costa molto
+          let kv = 0; const u = new Map(); for (let k = i; k < j; k++) { const x = g.arcs[k]; if (x.k !== 'p' || has(x)) continue; const w = (u.get(x.e.i) || 0) + 1; u.set(x.e.i, w); kv += x.t * (cnt.get(x.e.i) > w ? .5 : 4); } C.push({ si, i, j, v: (add ? Math.max(0, dt) : Math.abs(dt)*.6) + kv + extra*.5 }); } });
+      C.sort((a, b) => a.v-b.v); let best = null, n = 0; const seen = new Set();
+      for (const c of C) { if (n > 400 || best && c.v > best.v) break; const g = GR[c.si], at = i => i ? g.arcs[i-1].to : g.arcs[0].from, a = at(c.i), b = at(c.j), mid = add ? [...P(a, ch[0].from), ...ch, ...P(ch[ch.length-1].to, b)] : P(a, b), home = c.i ? g.own[c.i-1] : g.own[0], arcs = [...g.arcs.slice(0, c.i), ...mid, ...g.arcs.slice(c.j)]; const key = home + '.' + c.si + arcs.map(x => x.k+(x.e ? x.e.i : x.l.i)).join(); if (seen.has(key)) continue; seen.add(key); n++;
+        if (!arcs.some(x => x.k === 'p')) continue; const sg = retime(net, q, G.map((x, k) => g.l.includes(k) ? { ...x, arcs: [...g.arcs.filter((_, h) => h < c.i && g.own[h] === k), ...(k === home ? mid : []), ...g.arcs.filter((_, h) => h >= c.j && g.own[h] === k)] } : x), fixed), nq = { ...cur, segs: sg, arcs: sg.flatMap(x => x.arcs) }, d = describe(net, nq);
+        if (d.sum.end > lim || d.sum.crit && d.sum.crit.slack < Math.min(15, sl0) || d.steps.some(s => s.k === 'u' && s.t + s.wait > s.l.h[1]*60)) continue; const vs = vis(d), lost = v0.filter(x => !vs.includes(x)).length, v = c.v + lost*500; if (!best || v < best.v) best = { v, q: nq, d }; }
+      if (!best) { cur = null; break; } cur = best.q; }
+    if (!cur || more()) continue; const ok = [...new Set([...okp0, ...cur.arcs.filter(a => a.k === 'p' && a.e.tough && own.has(a.e.gk)).map(a => a.e.gk)])], nm = l => [...new Set(l.filter(a => a.k === 'p' && a.e.id && a.e.L > 150).map(a => a.e.id))], n1 = nm(cur.arcs), n0 = nm(q.arcs);
+    return { q: { ...cur, o: { ...q.o, must: add ? [...keepM, id] : keepM, avoid: base.avoid, okp: ok, zone: o.zone }, missing: (q.missing || []).filter(x => x !== id) }, lost: n0.filter(x => !n1.includes(x) && x !== id), more: n1.filter(x => !n0.includes(x) && x !== id) };
+  }
+  return null;
+}
 /* Zone in cui si vuole sciare. l: impianti da cui si entra (il primo e il principale), z: impianti che ne fanno parte */
 const ZONES = [
   { id: 'seceda', n: 'Seceda', d: 'Con Col Raiser', top: ['3', 'b'], l: [['2', 'a'], ['14', 'a']], z: ['2', '3', '8', '81', '14', '12'] },
@@ -285,5 +323,5 @@ function solo(net, o, D, n = 4) {
     let t = c.p.t, ok = 1, wk = 0; for (const a of A) { if (a.l) { if (t < a.l.h[0]*60) t = a.l.h[0]*60; if (t+a.w > (a.l.h[1]-20)*60) ok = 0; } if (a.k === 'w') wk += a.e ? a.e.L : 0; t += a.t; } if (!ok || wk > 450 || t > c.e.t-300) continue;
     R.push({ id: c.x.id, L: c.x.L, max: Math.max(...c.x.ch.map(v => v.e.max)), tough: c.x.tough, arcs: A, t0: c.p.t, t1: c.e.t, slack: c.e.t-t, a: c.p.n, b: c.e.n, i: c.p.i, j: c.e.i, stay: c.stay, o: Object.assign({}, q, { t0: c.p.t/60, t1: c.e.t/60+30, start: c.p.n, end: c.e.n, first: null, lunch: 0, eat: null, ape: null }) }); }
   return R.sort((a, b) => a.t0-b.t0); }
-root.Ski = { solo, ease, forkTx, ZONES, onRoute, prep, plan, day, descents, hutNode, describe, build, sssp, apts };
+root.Ski = { edit, solo, ease, forkTx, ZONES, onRoute, prep, plan, day, descents, hutNode, describe, build, sssp, apts };
 })(typeof window !== 'undefined' ? window : globalThis);
