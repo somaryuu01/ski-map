@@ -219,7 +219,7 @@ $('result').addEventListener('click', e => { const b = e.target.closest('button'
   if (b.id === 'bk') back(); if (b.id === 'again') { seed = Math.random()*1e9|0; const t = b; t.textContent = 'Cerco…'; make(); } if (b.id === 'ride') { if (cur >= path.D) seek(0); setView('dietro'); if (innerWidth <= 820) { $('app').classList.add('ride'); $('lst').hidden = false; } playing = true; btn(); requestAnimationFrame(fit); } if (b.id === 'gpx') gpx(); });
 $('bk2').addEventListener('click', back);
 /* ---------- cerca e ricentra ---------- */
-$('win').addEventListener('click', () => gMap(!WN)); $('wh').addEventListener('click', e => { const b = e.target.closest('[data-wh]'); if (b) gMap(true, 1, +b.dataset.wh); }); $('wxB').addEventListener('click', e => { const b = e.target.closest('[data-gp],[data-wm]'); if (!b) return; sheet(null); if (b.dataset.gp) pista(b.dataset.gp); else { big(true); setTimeout(() => { goZ(); gMap(true); }, 60); } });
+$('win').addEventListener('click', () => { gMap(!WN); if (WN) { if (path) frame(); else goZ(); } }); $('wh').addEventListener('click', e => { const b = e.target.closest('[data-wh]'); if (b) gMap(true, 1, +b.dataset.wh); }); $('wxB').addEventListener('click', e => { const b = e.target.closest('[data-gp],[data-wm]'); if (!b) return; sheet(null); if (b.dataset.gp) pista(b.dataset.gp); else { big(true); setTimeout(() => { goZ(); gMap(true); }, 60); } });
 $('fnd').addEventListener('click', () => { sheet('fnd'); $('fq').value = ''; found(''); setTimeout(() => $('fq').focus(), 60); });
 $('rec').addEventListener('click', () => { $('rec').hidden = true; $('pop').hidden = true; path ? frame() : goZ(); });
 const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); let FI = null, FR = [];
