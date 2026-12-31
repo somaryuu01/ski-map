@@ -325,5 +325,9 @@ function solo(net, o, D, n = 4) {
     let t = c.p.t, ok = 1, wk = 0; for (const a of A) { if (a.l) { if (t < a.l.h[0]*60) t = a.l.h[0]*60; if (t+a.w > (a.l.h[1]-20)*60) ok = 0; } if (a.k === 'w') wk += a.e ? a.e.L : 0; t += a.t; } if (!ok || wk > 450 || t > c.e.t-300) continue;
     R.push({ id: c.x.id, L: c.x.L, max: Math.max(...c.x.ch.map(v => v.e.max)), tough: c.x.tough, arcs: A, t0: c.p.t, t1: c.e.t, slack: c.e.t-t, a: c.p.n, b: c.e.n, i: c.p.i, j: c.e.i, stay: c.stay, o: Object.assign({}, q, { t0: c.p.t/60, t1: c.e.t/60+30, start: c.p.n, end: c.e.n, first: null, lunch: 0, eat: null, ape: null }) }); }
   return R.sort((a, b) => a.t0-b.t0); }
-root.Ski = { edit, solo, ease, forkTx, ZONES, onRoute, prep, plan, day, descents, hutNode, describe, build, sssp, apts };
+/* cima di ogni pista (punto piu alto) e cella di 1 km della previsione del vento in cui cade */
+function tops(net) { if (net._tp) return net._tp; const top = {}, C = [], M = new Map(), D = 180 / Math.PI; for (const e of net.edges) if (e.k === 'p' && e.id) for (const p of e.p) if (!top[e.id] || p[2] > top[e.id].p[2]) top[e.id] = { p };
+  for (const id in top) { const [x, y] = top[id].p, lo = net.lon0 + x / net.K * D, la = Math.atan(Math.sinh(y / net.K + Math.asinh(Math.tan(net.lat0 / D)))) * D, k = Math.round((la - 43.002) / .009) + ',' + Math.round((lo - 5.0317) / .0135); if (!M.has(k)) { M.set(k, C.length); C.push([+la.toFixed(4), +lo.toFixed(4)]); } top[id].c = M.get(k); }
+  return net._tp = { top, C }; }
+root.Ski = { tops, edit, solo, ease, forkTx, ZONES, onRoute, prep, plan, day, descents, hutNode, describe, build, sssp, apts };
 })(typeof window !== 'undefined' ? window : globalThis);
