@@ -195,10 +195,10 @@ h1,h2,h3,.zc b{letter-spacing:-.02em}#setup h1,#result h1{font-size:1.65rem;line
 h1{font-size:1.75rem}
 @media(max-width:820px) and (orientation:portrait){
 #app:not(.res):not(.ride):not(.pst):not(.lvm):not(.big){grid-template-rows:minmax(0,1fr)!important}
-#app:not(.res):not(.big):not(.pst):not(.lvm) #panel{position:absolute!important;left:8px;right:8px;bottom:calc(8px + var(--sb));top:auto;height:auto;max-height:72dvh;margin:0;padding:14px 0 0!important;border-radius:32px!important;box-shadow:0 2px 6px #0a162018,0 14px 44px #0a162038;overflow:hidden auto}
+#app:not(.res):not(.big):not(.pst):not(.lvm) #panel{position:absolute!important;left:8px;right:8px;bottom:calc(8px + var(--sb));top:auto;height:auto;max-height:min(72dvh,calc(100dvh - 222px - var(--st)));margin:0;padding:14px 0 0!important;border-radius:32px!important;box-shadow:0 2px 6px #0a162018,0 14px 44px #0a162038;overflow:hidden auto}
 #app:not(.res):not(.big):not(.ride):not(.pst):not(.lvm) #grab{display:none}
 #app:not(.res):not(.big):not(.pst) #tools{bottom:calc(var(--ph,0px) + var(--sb) + 8px)!important}#app:not(.res):not(.big):not(.pst) :is(#hint,#slg,#wh){bottom:calc(var(--ph,0px) + var(--sb) + 8px)}
-#setup>*{margin-left:16px;margin-right:16px}#setup .stk{position:static;background:none;padding:12px 0 14px;margin-bottom:0}
+#setup>*{margin-left:16px;margin-right:16px}#app #setup>#upd,#app #setup>#resume,#app #setup>#rcv,#app #setup>#savd{box-sizing:border-box;width:calc(100% - 32px);max-width:calc(100% - 32px)}#app #setup>#upd{background:none;color:#0a62d0;box-shadow:none;font-size:1rem;font-weight:600;min-height:44px;margin-top:-6px;margin-bottom:6px}#app:not(.res):not(.big):not(.pst):not(.lvm) #setup>.stk{position:sticky;bottom:0;margin:0;padding:10px 16px 16px;background:#fff;z-index:3}#app #setup>#savd{margin-top:16px}#app #setup>#rcv{margin-top:10px;margin-bottom:0}#app #setup>#resume{margin-bottom:12px}#setup .stk{position:static;background:none;padding:12px 0 14px;margin-bottom:0}
 #setup>h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);margin:0}
 #zones{margin:0!important;padding:2px 14px 4px!important;scroll-padding:14px}#days{margin-top:10px}}
 #srch,#wxc{border-radius:999px!important}#tools{border-radius:23px}
